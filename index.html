@@ -1,0 +1,380 @@
+<style>
+  .kinetic-pattern-embed {
+    position: relative;
+    width: 100%;
+    height: 680px;
+    overflow: hidden;
+    background: #07060d;
+  }
+
+  .kinetic-pattern-embed svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    pointer-events: none;
+  }
+
+  .kinetic-ctrl-bar {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 8px 16px;
+    border-radius: 999px;
+    background: rgba(11, 10, 18, 0.82);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    color: rgba(255, 255, 255, 0.9);
+    user-select: none;
+  }
+
+  .kinetic-ctrl-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .kinetic-ctrl-item input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 68px;
+    height: 3px;
+    background: rgba(255, 255, 255, 0.25);
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+  }
+
+  .kinetic-ctrl-item input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 0 8px rgba(255, 255, 255, 0.7);
+    cursor: pointer;
+  }
+
+  .kinetic-ctrl-item input[type="range"]::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border: none;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 0 8px rgba(255, 255, 255, 0.7);
+    cursor: pointer;
+  }
+</style>
+
+<div class="kinetic-pattern-embed">
+  <svg xmlns="http://www.w3.org/2000/svg" class="kinetic-svg"></svg>
+
+  <div class="kinetic-ctrl-bar">
+    <label class="kinetic-ctrl-item">
+      <span>HUE</span>
+      <input type="range" data-ctrl="hue" min="0" max="360" value="325">
+    </label>
+    <label class="kinetic-ctrl-item">
+      <span>COMPLEXITY</span>
+      <input type="range" data-ctrl="scale" min="0.55" max="1.6" step="0.05" value="1">
+    </label>
+    <label class="kinetic-ctrl-item">
+      <span>SPEED</span>
+      <input type="range" data-ctrl="speed" min="0" max="2.5" step="0.05" value="0.95">
+    </label>
+  </div>
+</div>
+
+<script>
+  (() => {
+    const containers = document.querySelectorAll('.kinetic-pattern-embed');
+
+    containers.forEach((container, idx) => {
+      if (container.dataset.patternInitialized) return;
+      container.dataset.patternInitialized = 'true';
+
+      const svg = container.querySelector('.kinetic-svg');
+      const ns = 'http://www.w3.org/2000/svg';
+      const uid = `kp-${idx}-${Math.random().toString(36).slice(2, 7)}`;
+
+      const state = {
+        hue: 325,
+        scale: 1,
+        speed: 0.95,
+        time: 0,
+        mouseX: 0,
+        mouseY: 0,
+        smoothX: 0,
+        smoothY: 0
+      };
+
+      const hueInput = container.querySelector('[data-ctrl="hue"]');
+      const scaleInput = container.querySelector('[data-ctrl="scale"]');
+      const speedInput = container.querySelector('[data-ctrl="speed"]');
+
+      let tiles = [];
+      let gradA, gradB;
+
+      const getPalette = (h) => ({
+        c1: `hsl(${h}, 100%, 58%)`,
+        c2: `hsl(${(h + 115) % 360}, 100%, 54%)`,
+        c3: `hsl(${(h + 230) % 360}, 100%, 60%)`,
+        c4: `hsl(${(h + 55) % 360}, 100%, 56%)`
+      });
+
+      const buildPattern = () => {
+        svg.innerHTML = '';
+        tiles = [];
+
+        const baseTile = Math.round(140 * state.scale);
+        const half = baseTile / 2;
+        const q = baseTile / 4;
+        const pal = getPalette(state.hue);
+
+        const defs = document.createElementNS(ns, 'defs');
+
+        // Neon glow filter for crisp high-contrast pop
+        const glowFilter = document.createElementNS(ns, 'filter');
+        glowFilter.id = `${uid}-glow`;
+        glowFilter.setAttribute('x', '-20%');
+        glowFilter.setAttribute('y', '-20%');
+        glowFilter.setAttribute('width', '140%');
+        glowFilter.setAttribute('height', '140%');
+        glowFilter.innerHTML = `
+          <feGaussianBlur stdDeviation="2.2" result="blur" />
+          <feMerge>
+            <feMergeNode in="blur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        `;
+        defs.appendChild(glowFilter);
+
+        // Primary triadic neon gradient
+        gradA = document.createElementNS(ns, 'linearGradient');
+        gradA.id = `${uid}-grad-a`;
+        gradA.setAttribute('x1', '0%');
+        gradA.setAttribute('y1', '0%');
+        gradA.setAttribute('x2', '100%');
+        gradA.setAttribute('y2', '100%');
+        gradA.innerHTML = `
+          <stop class="s1" offset="0%" stop-color="${pal.c1}" />
+          <stop class="s2" offset="50%" stop-color="${pal.c2}" />
+          <stop class="s3" offset="100%" stop-color="${pal.c3}" />
+        `;
+        defs.appendChild(gradA);
+
+        // Secondary complementary gradient for moiré beat contrast
+        gradB = document.createElementNS(ns, 'linearGradient');
+        gradB.id = `${uid}-grad-b`;
+        gradB.setAttribute('x1', '100%');
+        gradB.setAttribute('y1', '0%');
+        gradB.setAttribute('x2', '0%');
+        gradB.setAttribute('y2', '100%');
+        gradB.innerHTML = `
+          <stop class="s1" offset="0%" stop-color="${pal.c2}" />
+          <stop class="s2" offset="50%" stop-color="${pal.c4}" />
+          <stop class="s3" offset="100%" stop-color="${pal.c1}" />
+        `;
+        defs.appendChild(gradB);
+
+        // Primary interlocking geometric pattern tile
+        const patternEl = document.createElementNS(ns, 'pattern');
+        patternEl.id = `${uid}-pat`;
+        patternEl.setAttribute('width', baseTile);
+        patternEl.setAttribute('height', baseTile);
+        patternEl.setAttribute('patternUnits', 'userSpaceOnUse');
+
+        // Sub-grid construction lines
+        const gridPath = document.createElementNS(ns, 'path');
+        gridPath.setAttribute('d', `M ${half} 0 L ${half} ${baseTile} M 0 ${half} L ${baseTile} ${half} M 0 0 L ${baseTile} ${baseTile} M ${baseTile} 0 L 0 ${baseTile}`);
+        gridPath.setAttribute('stroke', 'rgba(255, 255, 255, 0.11)');
+        gridPath.setAttribute('stroke-width', '0.9');
+        gridPath.setAttribute('fill', 'none');
+        patternEl.appendChild(gridPath);
+
+        const groupOuter = document.createElementNS(ns, 'g');
+        groupOuter.setAttribute('transform', `translate(${half}, ${half})`);
+
+        const r1 = baseTile * 0.42;
+        const r2 = baseTile * 0.26;
+        const r3 = baseTile * 0.12;
+
+        const sq1 = document.createElementNS(ns, 'rect');
+        sq1.setAttribute('x', -r1 * 0.707);
+        sq1.setAttribute('y', -r1 * 0.707);
+        sq1.setAttribute('width', r1 * 1.414);
+        sq1.setAttribute('height', r1 * 1.414);
+        sq1.setAttribute('fill', 'none');
+        sq1.setAttribute('stroke', `url(#${uid}-grad-a)`);
+        sq1.setAttribute('stroke-width', '1.85');
+        sq1.setAttribute('stroke-opacity', '0.95');
+
+        const sq2 = document.createElementNS(ns, 'rect');
+        sq2.setAttribute('x', -r1 * 0.707);
+        sq2.setAttribute('y', -r1 * 0.707);
+        sq2.setAttribute('width', r1 * 1.414);
+        sq2.setAttribute('height', r1 * 1.414);
+        sq2.setAttribute('fill', 'none');
+        sq2.setAttribute('stroke', `url(#${uid}-grad-a)`);
+        sq2.setAttribute('stroke-width', '1.85');
+        sq2.setAttribute('stroke-opacity', '0.95');
+        sq2.setAttribute('transform', 'rotate(45)');
+
+        const innerRing = document.createElementNS(ns, 'circle');
+        innerRing.setAttribute('r', r2);
+        innerRing.setAttribute('fill', 'none');
+        innerRing.setAttribute('stroke', '#ffffff');
+        innerRing.setAttribute('stroke-opacity', '0.55');
+        innerRing.setAttribute('stroke-width', '1.3');
+        innerRing.setAttribute('stroke-dasharray', `${q * 0.45} ${q * 0.25}`);
+
+        const coreDiamond = document.createElementNS(ns, 'polygon');
+        coreDiamond.setAttribute('points', `0,${-r3} ${r3},0 0,${r3} ${-r3},0`);
+        coreDiamond.setAttribute('fill', `url(#${uid}-grad-b)`);
+        coreDiamond.setAttribute('fill-opacity', '0.35');
+        coreDiamond.setAttribute('stroke', '#ffffff');
+        coreDiamond.setAttribute('stroke-width', '1.5');
+
+        const corners = [
+          `M 0 ${q} A ${q} ${q} 0 0 0 ${q} 0`,
+          `M ${baseTile - q} 0 A ${q} ${q} 0 0 0 ${baseTile} ${q}`,
+          `M ${baseTile} ${baseTile - q} A ${q} ${q} 0 0 0 ${baseTile - q} ${baseTile}`,
+          `M ${q} ${baseTile} A ${q} ${q} 0 0 0 0 ${baseTile - q}`
+        ];
+        const cornerPath = document.createElementNS(ns, 'path');
+        cornerPath.setAttribute('d', corners.join(' '));
+        cornerPath.setAttribute('fill', 'none');
+        cornerPath.setAttribute('stroke', `url(#${uid}-grad-a)`);
+        cornerPath.setAttribute('stroke-width', '1.75');
+        cornerPath.setAttribute('stroke-opacity', '0.88');
+
+        groupOuter.appendChild(sq1);
+        groupOuter.appendChild(sq2);
+        groupOuter.appendChild(innerRing);
+        groupOuter.appendChild(coreDiamond);
+        patternEl.appendChild(cornerPath);
+        patternEl.appendChild(groupOuter);
+        defs.appendChild(patternEl);
+
+        // Secondary moiré interference pattern using complementary gradient
+        const patternMoire = patternEl.cloneNode(true);
+        patternMoire.id = `${uid}-moire`;
+        patternMoire.setAttribute('width', baseTile * 1.03);
+        patternMoire.setAttribute('height', baseTile * 1.03);
+        patternMoire.querySelectorAll('rect').forEach((r) => r.setAttribute('stroke', `url(#${uid}-grad-b)`));
+        patternMoire.querySelector('path:nth-of-type(2)').setAttribute('stroke', `url(#${uid}-grad-b)`);
+        defs.appendChild(patternMoire);
+
+        svg.appendChild(defs);
+
+        const baseRect = document.createElementNS(ns, 'rect');
+        baseRect.setAttribute('width', '100%');
+        baseRect.setAttribute('height', '100%');
+        baseRect.setAttribute('fill', `url(#${uid}-pat)`);
+        baseRect.setAttribute('filter', `url(#${uid}-glow)`);
+
+        const overlayRect = document.createElementNS(ns, 'rect');
+        overlayRect.setAttribute('width', '100%');
+        overlayRect.setAttribute('height', '100%');
+        overlayRect.setAttribute('fill', `url(#${uid}-moire)`);
+        overlayRect.setAttribute('opacity', '0.72');
+        overlayRect.style.mixBlendMode = 'screen';
+
+        svg.appendChild(baseRect);
+        svg.appendChild(overlayRect);
+
+        tiles.push({
+          patA: patternEl,
+          patB: patternMoire,
+          sq1A: patternEl.querySelectorAll('rect')[0],
+          sq2A: patternEl.querySelectorAll('rect')[1],
+          ringA: patternEl.querySelector('circle'),
+          coreA: patternEl.querySelector('polygon'),
+          sq1B: patternMoire.querySelectorAll('rect')[0],
+          sq2B: patternMoire.querySelectorAll('rect')[1],
+          ringB: patternMoire.querySelector('circle')
+        });
+      };
+
+      const updateHue = (val) => {
+        state.hue = Number(val);
+        if (!gradA || !gradB) return;
+        const pal = getPalette(state.hue);
+
+        gradA.querySelector('.s1').setAttribute('stop-color', pal.c1);
+        gradA.querySelector('.s2').setAttribute('stop-color', pal.c2);
+        gradA.querySelector('.s3').setAttribute('stop-color', pal.c3);
+
+        gradB.querySelector('.s1').setAttribute('stop-color', pal.c2);
+        gradB.querySelector('.s2').setAttribute('stop-color', pal.c4);
+        gradB.querySelector('.s3').setAttribute('stop-color', pal.c1);
+      };
+
+      hueInput.addEventListener('input', (e) => updateHue(e.target.value));
+      scaleInput.addEventListener('input', (e) => {
+        state.scale = Number(e.target.value);
+        buildPattern();
+      });
+      speedInput.addEventListener('input', (e) => {
+        state.speed = Number(e.target.value);
+      });
+
+      container.addEventListener('pointermove', (e) => {
+        const bounds = container.getBoundingClientRect();
+        state.mouseX = (e.clientX - bounds.left) / bounds.width - 0.5;
+        state.mouseY = (e.clientY - bounds.top) / bounds.height - 0.5;
+      }, { passive: true });
+
+      container.addEventListener('pointerleave', () => {
+        state.mouseX = 0;
+        state.mouseY = 0;
+      });
+
+      buildPattern();
+
+      const animate = () => {
+        state.time += 0.012 * state.speed;
+        const t = state.time;
+
+        state.smoothX += (state.mouseX - state.smoothX) * 0.06;
+        state.smoothY += (state.mouseY - state.smoothY) * 0.06;
+
+        const item = tiles[0];
+        if (item) {
+          const rot1 = (t * 18 + state.smoothX * 45) % 360;
+          const rot2 = (45 - t * 24 + state.smoothY * 45) % 360;
+          const pulse = 1 + Math.sin(t * 1.6) * 0.08;
+          const driftX = Math.sin(t * 0.5) * 24 + state.smoothX * 60;
+          const driftY = Math.cos(t * 0.4) * 24 + state.smoothY * 60;
+
+          item.sq1A.setAttribute('transform', `rotate(${rot1.toFixed(2)}) scale(${pulse.toFixed(3)})`);
+          item.sq2A.setAttribute('transform', `rotate(${rot2.toFixed(2)}) scale(${(2 - pulse).toFixed(3)})`);
+          item.ringA.setAttribute('stroke-dashoffset', (t * 28).toFixed(2));
+          item.coreA.setAttribute('transform', `rotate(${(-rot1 * 1.5).toFixed(2)})`);
+
+          item.sq1B.setAttribute('transform', `rotate(${(-rot1 * 0.8).toFixed(2)})`);
+          item.sq2B.setAttribute('transform', `rotate(${(rot2 * 1.1).toFixed(2)})`);
+          item.ringB.setAttribute('stroke-dashoffset', (-t * 36).toFixed(2));
+
+          item.patA.setAttribute('patternTransform', `translate(${driftX.toFixed(2)}, ${driftY.toFixed(2)})`);
+          item.patB.setAttribute('patternTransform', `translate(${(-driftX * 0.7).toFixed(2)}, ${(-driftY * 0.7).toFixed(2)}) rotate(${(Math.sin(t * 0.25) * 4 + state.smoothX * 6).toFixed(2)})`);
+        }
+
+        requestAnimationFrame(animate);
+      };
+
+      animate();
+    });
+  })();
+</script>
